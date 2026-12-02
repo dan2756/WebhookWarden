@@ -191,6 +191,8 @@ const (
 	termOSCST  // 0xC2 inside OSC, expecting 0x9C (U+009C, 8-bit ST)
 	termOne    // one more byte belongs to the sequence (charset, SS3)
 	termC1     // saw 0xC2; the next byte may be a C1 control
+	termE2     // saw 0xE2; the next bytes may be U+2028 or U+2029
+	termE280   // saw E2 80
 )
 
 func (w *prefixWriter) Write(p []byte) (int, error) {
@@ -230,8 +232,9 @@ func (w *prefixWriter) emit() {
 // Tabs and newlines are kept. Carriage returns, backspaces, other ASCII
 // controls and DEL are dropped. ANSI escapes (ESC ...) and C1 controls
 // (U+0080-U+009F, the UTF-8 bytes C2 80-C2 9F, including the 8-bit CSI)
-// are removed, even when a sequence is split across chunks. esc is the
-// state from the previous chunk.
+// are removed, even when a sequence is split across chunks. U+2028 and
+// U+2029 are rewritten as newlines so they cannot start an unprefixed
+// line. esc is the state from the previous chunk.
 func dropTerminalControls(dst, src []byte, esc *int) []byte {
 	for i := 0; i < len(src); i++ {
 		c := src[i]
@@ -244,6 +247,8 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 				*esc = termESC
 			case c == 0xc2:
 				*esc = termC1
+			case c == 0xe2:
+				*esc = termE2
 			case c < 0x20 || c == 0x7f:
 				// CR, backspace, form feed, bell, and the rest of C0.
 			default:
@@ -327,6 +332,25 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 			// example U+00A9, ©). Keep it.
 			dst = append(dst, 0xc2)
 			i--
+		case termE2:
+			if c == 0x80 {
+				*esc = termE280
+				continue
+			}
+			// Not a line separator. Keep the lead byte and handle c.
+			*esc = termNone
+			dst = append(dst, 0xe2)
+			i--
+		case termE280:
+			if c == 0xa8 || c == 0xa9 { // U+2028 LINE SEPARATOR, U+2029 PARAGRAPH SEPARATOR
+				*esc = termNone
+				dst = append(dst, '\n')
+				continue
+			}
+			// For example U+2014, — (E2 80 94). Keep the two bytes.
+			*esc = termNone
+			dst = append(dst, 0xe2, 0x80)
+			i--
 		}
 	}
 	return dst
@@ -334,9 +358,16 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 
 // Flush writes out a last line that had no trailing newline.
 func (w *prefixWriter) Flush() {
-	// A trailing 0xC2 with no second byte is not a control sequence.
-	if w.esc == termC1 {
+	// A trailing partial UTF-8 sequence is not a line separator.
+	switch w.esc {
+	case termC1:
 		w.buf = append(w.buf, 0xc2)
+		w.esc = termNone
+	case termE2:
+		w.buf = append(w.buf, 0xe2)
+		w.esc = termNone
+	case termE280:
+		w.buf = append(w.buf, 0xe2, 0x80)
 		w.esc = termNone
 	}
 	if len(w.buf) > 0 {
