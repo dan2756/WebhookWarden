@@ -88,6 +88,35 @@ func TestPrefixWriterTerminalControls(t *testing.T) {
 	}
 }
 
+func TestPrefixWriterUnicodeLineSeparators(t *testing.T) {
+	var out syncBuffer
+	w := &prefixWriter{log: newLogger(&out), prefix: "[#1] "}
+	// U+2028 and U+2029 start a new line the same way a newline does, so
+	// each piece has to keep the run prefix. The encoding may be split
+	// across writes. An em dash in the same byte range stays intact, and a
+	// trailing incomplete sequence is kept rather than dropped.
+	chunks := []string{
+		"before\u2028after\n",
+		"line\u2029next\n",
+		"pre\xe2", "\x80", "\xa8post\n",
+		"em\xe2\x80\x94dash\n",
+		"end\xe2",
+	}
+	for _, chunk := range chunks {
+		if n, err := w.Write([]byte(chunk)); n != len(chunk) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v", chunk, n, err)
+		}
+	}
+	w.Flush()
+	want := "[#1] before\n[#1] after\n[#1] line\n[#1] next\n[#1] pre\n[#1] post\n[#1] em—dash\n[#1] end\xe2\n"
+	if got := out.String(); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if strings.Contains(out.String(), "\u2028") || strings.Contains(out.String(), "\u2029") {
+		t.Errorf("unicode line separator survived into the log: %q", out.String())
+	}
+}
+
 func TestPrefixWriterOSCStringTerminator(t *testing.T) {
 	var out syncBuffer
 	w := &prefixWriter{log: newLogger(&out), prefix: "[#1] "}

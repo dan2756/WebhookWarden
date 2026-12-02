@@ -194,7 +194,9 @@ command's output with each line prefixed by its run number. Carriage returns,
 backspaces and other ASCII controls in that output are dropped, and terminal
 escape sequences are removed, so a progress bar or an untrusted payload can't
 move the cursor and overwrite the `[#N]` prefix or earlier lines. Tabs and
-newlines are kept. `-q` turns off the command's output; the access log stays.
+newlines are kept. Unicode line and paragraph separators (U+2028, U+2029)
+are treated as newlines, so each part keeps the prefix. `-q` turns off the
+command's output; the access log stays.
 
 ```
 2026-06-25T18:40:03Z listening on http://127.0.0.1:9000/deploy, running ["./deploy.sh"]
