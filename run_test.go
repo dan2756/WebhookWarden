@@ -88,6 +88,48 @@ func TestPrefixWriterTerminalControls(t *testing.T) {
 	}
 }
 
+func TestPrefixWriterUTF8SplitAtCap(t *testing.T) {
+	check := func(t *testing.T, writes [][]byte, want string) {
+		t.Helper()
+		var out syncBuffer
+		w := &prefixWriter{log: newLogger(&out), prefix: "> "}
+		for _, p := range writes {
+			if _, err := w.Write(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.Flush()
+		if got := out.String(); got != want {
+			tail := got
+			if len(tail) > 32 {
+				tail = tail[len(tail)-32:]
+			}
+			t.Errorf("len %d tail %q, want len %d", len(got), tail, len(want))
+		}
+	}
+	// The lead byte of é sits on the cap; the continuation arrives next.
+	check(t,
+		[][]byte{
+			append([]byte(strings.Repeat("x", maxLine-1)), 0xc3),
+			{0xa9, 'Z'},
+		},
+		"> "+strings.Repeat("x", maxLine-1)+"\n> éZ\n",
+	)
+	// Two bytes of 你 (E4 BD A0) land on the cap; the last byte follows.
+	check(t,
+		[][]byte{
+			append([]byte(strings.Repeat("y", maxLine-2)), 0xe4, 0xbd),
+			{0xa0, 'Q'},
+		},
+		"> "+strings.Repeat("y", maxLine-2)+"\n> 你Q\n",
+	)
+	// A complete é that ends exactly on the cap stays on that line.
+	check(t,
+		[][]byte{append([]byte(strings.Repeat("z", maxLine-2)), 0xc3, 0xa9)},
+		"> "+strings.Repeat("z", maxLine-2)+"é\n",
+	)
+}
+
 func TestPrefixWriterUnicodeLineSeparators(t *testing.T) {
 	var out syncBuffer
 	w := &prefixWriter{log: newLogger(&out), prefix: "[#1] "}
