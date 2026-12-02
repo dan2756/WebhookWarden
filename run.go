@@ -220,6 +220,13 @@ func (w *prefixWriter) emit() {
 		for n > 0 && n < len(w.buf) && w.buf[n]&0xc0 == 0x80 {
 			n--
 		}
+		// The buffer may end on a lead byte whose continuation has not
+		// arrived yet. Leave that partial rune for the next write.
+		if n == len(w.buf) {
+			if suf := trailingPartialUTF8(w.buf); suf > 0 && suf < n {
+				n -= suf
+			}
+		}
 		if n == 0 {
 			n = maxLine
 		}
@@ -354,6 +361,42 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 		}
 	}
 	return dst
+}
+
+// trailingPartialUTF8 reports how many trailing bytes of b are an
+// incomplete UTF-8 rune: a lead byte still waiting for continuation
+// bytes. It returns 0 when b ends on a complete rune or the tail is not
+// a valid partial sequence.
+func trailingPartialUTF8(b []byte) int {
+	if len(b) == 0 {
+		return 0
+	}
+	i := len(b) - 1
+	cont := 0
+	for i >= 0 && cont < 3 && b[i]&0xc0 == 0x80 {
+		i--
+		cont++
+	}
+	if i < 0 {
+		return 0
+	}
+	var need int
+	switch lead := b[i]; {
+	case lead&0x80 == 0:
+		return 0
+	case lead&0xe0 == 0xc0:
+		need = 1
+	case lead&0xf0 == 0xe0:
+		need = 2
+	case lead&0xf8 == 0xf0:
+		need = 3
+	default:
+		return 0
+	}
+	if cont < need {
+		return len(b) - i
+	}
+	return 0
 }
 
 // Flush writes out a last line that had no trailing newline.
