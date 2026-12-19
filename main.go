@@ -34,7 +34,8 @@ Flags:
   -p, --port N          port to listen on (default 9000)
       --bind ADDR       address to bind, with no port (default 127.0.0.1;
                         0.0.0.0 exposes hook to the whole network; IPv6 may
-                        be written [::1]; set the port with --port)
+                        be written [::1]; unmatched brackets are rejected;
+                        set the port with --port)
       --path PATH       only serve PATH, a URL path with no query or fragment;
                         any other path is 404
       --secret S        require a valid HMAC-SHA256 signature (or set HOOK_SECRET)
@@ -237,6 +238,12 @@ func normalizeBind(host string) (string, error) {
 		host = host[1 : len(host)-1]
 	}
 	if host == "" {
+		return "", fmt.Errorf("invalid --bind %q", orig)
+	}
+	// One pair of brackets is the documented IPv6 form. Anything left
+	// over, as in [[::1]] or [::1, would be passed to listen and fail
+	// with an address error that does not mention --bind.
+	if strings.ContainsAny(host, "[]") {
 		return "", fmt.Errorf("invalid --bind %q", orig)
 	}
 	return host, nil

@@ -120,7 +120,8 @@ can reach it. `--bind 0.0.0.0` (or `::`) exposes it to every network the
 machine is on, and then anyone who can reach the port can run your command.
 An empty `--bind` is rejected: it would listen on every interface too. An
 IPv6 address may be written with brackets (`--bind [::1]`), which is still
-loopback and does not warn. `--bind` is only the address; a value that
+loopback and does not warn. Unmatched or nested brackets are rejected.
+`--bind` is only the address; a value that
 includes a port (`127.0.0.1:9000`, `[::1]:9000`) is rejected so it is not
 joined into an unusable listen address. Set the port with `--port`. Use `--secret`
 whenever hook is reachable from outside, or better, keep it on localhost
