@@ -159,6 +159,42 @@ func TestPrefixWriterUnicodeLineSeparators(t *testing.T) {
 	}
 }
 
+func TestPrefixWriterStringSequences(t *testing.T) {
+	var out syncBuffer
+	w := &prefixWriter{log: newLogger(&out), prefix: "[#1] "}
+	// DCS, SOS, PM and APC carry a payload until ST. The payload must not
+	// leak into the log, including when the introducer or terminator is
+	// split across writes. A newline ends an unterminated sequence so the
+	// rest of the output is not swallowed.
+	chunks := []string{
+		"\x1bP1;2;payload\x1b\\VISIBLE\n",
+		"\x1bXhidden\x1b\\after-sos\n",
+		"\x1b^hidden\x1b\\after-pm\n",
+		"\x1b_hidden\x1b\\after-apc\n",
+		"\x1bPsplit",
+		"\x1b\\kept\n",
+		"\xc2\x90c1-dcs\xc2\x9cc1-kept\n",
+		"\xc2\x9fc1-apc\xc2",
+		"\x9cc1-apc-kept\n",
+		"\x1bPunterminated\nstill-here\n",
+	}
+	for _, chunk := range chunks {
+		if n, err := w.Write([]byte(chunk)); n != len(chunk) || err != nil {
+			t.Fatalf("Write(%q) = %d, %v", chunk, n, err)
+		}
+	}
+	w.Flush()
+	want := "[#1] VISIBLE\n[#1] after-sos\n[#1] after-pm\n[#1] after-apc\n[#1] kept\n[#1] c1-kept\n[#1] c1-apc-kept\n[#1] \n[#1] still-here\n"
+	if got := out.String(); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	for _, leak := range []string{"payload", "hidden", "split", "c1-dcs", "c1-apc\n", "unterminated"} {
+		if strings.Contains(out.String(), leak) {
+			t.Errorf("string-sequence payload %q leaked: %q", leak, out.String())
+		}
+	}
+}
+
 func TestPrefixWriterOSCStringTerminator(t *testing.T) {
 	var out syncBuffer
 	w := &prefixWriter{log: newLogger(&out), prefix: "[#1] "}
