@@ -171,6 +171,9 @@ func TestParseArgsErrors(t *testing.T) {
 		{"--path", "/deploy#frag", "true"},
 		{"--bind", "", "true"},
 		{"--bind", "[]", "true"},
+		{"--bind", "[[::1]]", "true"},
+		{"--bind", "[::1", "true"},
+		{"--bind", "::1]", "true"},
 		{"--bind", "127.0.0.1:9000", "true"},
 		{"--bind", "[::1]:9000", "true"},
 	} {
