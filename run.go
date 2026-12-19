@@ -189,6 +189,9 @@ const (
 	termOSC
 	termOSCEsc // ESC inside OSC, expecting '\' to end it
 	termOSCST  // 0xC2 inside OSC, expecting 0x9C (U+009C, 8-bit ST)
+	termSTR    // DCS/SOS/PM/APC payload, ends at ST
+	termSTREsc // ESC inside STR, expecting '\' to end it
+	termSTRST  // 0xC2 inside STR, expecting 0x9C (U+009C, 8-bit ST)
 	termOne    // one more byte belongs to the sequence (charset, SS3)
 	termC1     // saw 0xC2; the next byte may be a C1 control
 	termE2     // saw 0xE2; the next bytes may be U+2028 or U+2029
@@ -239,9 +242,11 @@ func (w *prefixWriter) emit() {
 // Tabs and newlines are kept. Carriage returns, backspaces, other ASCII
 // controls and DEL are dropped. ANSI escapes (ESC ...) and C1 controls
 // (U+0080-U+009F, the UTF-8 bytes C2 80-C2 9F, including the 8-bit CSI)
-// are removed, even when a sequence is split across chunks. U+2028 and
-// U+2029 are rewritten as newlines so they cannot start an unprefixed
-// line. esc is the state from the previous chunk.
+// are removed, even when a sequence is split across chunks. OSC, DCS, SOS,
+// PM and APC payloads are swallowed through the string terminator so they
+// cannot leak into the log. U+2028 and U+2029 are rewritten as newlines so
+// they cannot start an unprefixed line. esc is the state from the previous
+// chunk.
 func dropTerminalControls(dst, src []byte, esc *int) []byte {
 	for i := 0; i < len(src); i++ {
 		c := src[i]
@@ -267,6 +272,8 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 				*esc = termCSI
 			case ']':
 				*esc = termOSC
+			case 'P', 'X', '^', '_': // DCS, SOS, PM, APC
+				*esc = termSTR
 			case '(', ')', '*', '+', '-', '.', '/', 'O':
 				*esc = termOne
 			case 0x1b:
@@ -319,6 +326,31 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 			// Not ST. The 0xC2 was ordinary OSC payload; handle c again.
 			*esc = termOSC
 			i--
+		case termSTR:
+			switch c {
+			case 0x1b: // possible ST (ESC \)
+				*esc = termSTREsc
+			case 0xc2: // possible 8-bit ST (U+009C)
+				*esc = termSTRST
+			case '\n':
+				*esc = termNone
+				dst = append(dst, c)
+			}
+		case termSTREsc:
+			if c == '\\' {
+				*esc = termNone
+				continue
+			}
+			*esc = termESC
+			i--
+		case termSTRST:
+			if c == 0x9c {
+				*esc = termNone
+				continue
+			}
+			// Not ST. The 0xC2 was ordinary STR payload; handle c again.
+			*esc = termSTR
+			i--
 		case termOne:
 			*esc = termNone
 			if c == 0x1b || c == '\n' {
@@ -332,6 +364,8 @@ func dropTerminalControls(dst, src []byte, esc *int) []byte {
 					*esc = termCSI
 				case 0x9d: // OSC
 					*esc = termOSC
+				case 0x90, 0x98, 0x9e, 0x9f: // DCS, SOS, PM, APC
+					*esc = termSTR
 				}
 				continue
 			}
