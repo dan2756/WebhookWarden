@@ -10,6 +10,58 @@ import (
 	"testing"
 )
 
+func TestRunExitCodes(t *testing.T) {
+	var stdout, stderr strings.Builder
+	if code := run([]string{"-h"}, &stdout, &stderr); code != 0 {
+		t.Errorf("--help: exit %d, want 0", code)
+	}
+	if !strings.Contains(stdout.String(), "Usage:") {
+		t.Errorf("--help stdout = %q, want usage", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("--help stderr = %q, want empty", stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"--version"}, &stdout, &stderr); code != 0 {
+		t.Errorf("--version: exit %d, want 0", code)
+	}
+	if !strings.HasPrefix(stdout.String(), "hook ") {
+		t.Errorf("--version stdout = %q, want hook <version>", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(nil, &stdout, &stderr); code != 2 {
+		t.Errorf("no command: exit %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "no command given") {
+		t.Errorf("no command stderr = %q", stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"--nope", "true"}, &stdout, &stderr); code != 2 {
+		t.Errorf("bad flag: exit %d, want 2", code)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"-p", strconv.Itoa(port), "true"}, &stdout, &stderr); code != 1 {
+		t.Errorf("listen on a taken port: exit %d, want 1 (stderr %q)", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "hook:") {
+		t.Errorf("listen failure stderr = %q, want a hook: error", stderr.String())
+	}
+}
+
 func noenv(string) string { return "" }
 
 func TestParseArgsCommand(t *testing.T) {
