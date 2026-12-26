@@ -91,6 +91,24 @@ func TestParseArgsBind(t *testing.T) {
 		t.Errorf("bind = %q, loopback %v; want :: and not loopback", cfg.bind, isLoopback(cfg.bind))
 	}
 
+	// Surrounding space is not part of the address. Leaving it in makes
+	// listen look up a hostname with a space, or reject "[::1] " as leftover
+	// brackets, instead of binding the address the user meant.
+	for _, host := range []string{" 127.0.0.1", "127.0.0.1 ", " [::1] ", "\tlocalhost\n"} {
+		cfg, err = parseArgs([]string{"--bind", host, "true"}, noenv)
+		if err != nil {
+			t.Errorf("--bind %q: %v", host, err)
+			continue
+		}
+		want := strings.TrimSpace(host)
+		if want == "[::1]" {
+			want = "::1"
+		}
+		if cfg.bind != want || !isLoopback(cfg.bind) {
+			t.Errorf("--bind %q: bind = %q loopback %v, want %q and loopback", host, cfg.bind, isLoopback(cfg.bind), want)
+		}
+	}
+
 	for _, host := range []string{"127.0.0.1:9000", "[::1]:9000", "localhost:80", ":80"} {
 		_, err = parseArgs([]string{"--bind", host, "true"}, noenv)
 		if err == nil || !strings.Contains(err.Error(), "--port") {
@@ -170,6 +188,7 @@ func TestParseArgsErrors(t *testing.T) {
 		{"--path", "/deploy?x=1", "true"},
 		{"--path", "/deploy#frag", "true"},
 		{"--bind", "", "true"},
+		{"--bind", "   ", "true"},
 		{"--bind", "[]", "true"},
 		{"--bind", "[[::1]]", "true"},
 		{"--bind", "[::1", "true"},
