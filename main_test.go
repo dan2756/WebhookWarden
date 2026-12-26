@@ -62,7 +62,15 @@ func TestParseArgsFlags(t *testing.T) {
 }
 
 func TestParseArgsBind(t *testing.T) {
-	cfg, err := parseArgs([]string{"--bind", "[::1]", "--port", "0", "true"}, noenv)
+	cfg, err := parseArgs([]string{"--bind", "LocalHost", "true"}, noenv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.bind != "LocalHost" || !isLoopback(cfg.bind) {
+		t.Errorf("bind = %q, loopback %v; want LocalHost and loopback", cfg.bind, isLoopback(cfg.bind))
+	}
+
+	cfg, err = parseArgs([]string{"--bind", "[::1]", "--port", "0", "true"}, noenv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +124,7 @@ func TestParseArgsBind(t *testing.T) {
 		}
 	}
 
-	for _, host := range []string{"127.0.0.1", "localhost", "::1", "::ffff:127.0.0.1"} {
+	for _, host := range []string{"127.0.0.1", "localhost", "LocalHost", "LOCALHOST", "::1", "::ffff:127.0.0.1"} {
 		if !isLoopback(host) {
 			t.Errorf("%s should be loopback", host)
 		}

@@ -255,7 +255,10 @@ func normalizeBind(host string) (string, error) {
 }
 
 func isLoopback(host string) bool {
-	if host == "localhost" {
+	// Host names are case-insensitive. --bind LocalHost listens on
+	// 127.0.0.1, the same as localhost, and must not warn as if it
+	// were exposed.
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
