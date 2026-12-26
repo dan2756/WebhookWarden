@@ -226,11 +226,16 @@ func parseArgs(args []string, getenv func(string) string) (*config, error) {
 // written with brackets, as in [::1], but net.JoinHostPort adds brackets
 // itself, so a second pair would be listened on as [[::1]]:port and fail.
 // An empty address would listen on every interface; reject it instead of
-// guessing that was intended. A host:port value is rejected too: the port
+// guessing that was intended. Surrounding space is trimmed first, so a
+// blank value is empty too. A host:port value is rejected too: the port
 // is a separate flag, and leaving it in would make the listen address
 // something like 127.0.0.1:9000:9000.
 func normalizeBind(host string) (string, error) {
 	orig := host
+	// Space around the address is easy to pick up from a config file or
+	// a copied flag. It is not part of the host: listen would look up
+	// "127.0.0.1 " as a name, and "[::1] " would miss the bracket strip.
+	host = strings.TrimSpace(host)
 	if _, _, err := net.SplitHostPort(host); err == nil {
 		return "", fmt.Errorf("--bind %q includes a port; set it with --port", orig)
 	}
